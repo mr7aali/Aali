@@ -1,15 +1,10 @@
 import { notFound, redirect } from "next/navigation";
 import { isAuthenticated } from "@/lib/electricity/auth";
-import { getMeterDetail, meterStatus } from "@/lib/electricity/queries";
+import { round2 } from "@/lib/electricity/billing";
+import { getMeterDetail, meterStatus, shortfallOf } from "@/lib/electricity/queries";
+import { noteReadings, recordAdjustment, recordPayment, setMeterActive, updateMeter } from "../actions";
+import Sheet from "../sheet";
 import {
-  recordAdjustment,
-  recordPayment,
-  recordReading,
-  setMeterActive,
-  updateMeter,
-} from "../actions";
-import {
-  Action,
   Flash,
   Status,
   TopBar,
@@ -35,14 +30,12 @@ export default async function MeterPage({
   const detail = await getMeterDetail(id);
   if (!detail) notFound();
 
-  const { meter, ledger, settings } = detail;
-  const self = `/electricity/${id}`;
-  const status = meterStatus(meter.balance, settings.lowBalanceThreshold);
-  const shortfall = settings.lowBalanceThreshold - meter.balance;
+  const { meter, ledger } = detail;
+  const shortfall = shortfallOf(meter);
   const hidden = (
     <>
       <input type="hidden" name="meterId" value={id} />
-      <input type="hidden" name="returnTo" value={self} />
+      <input type="hidden" name="returnTo" value={`/electricity/${id}`} />
     </>
   );
 
@@ -61,96 +54,108 @@ export default async function MeterPage({
           <span>Balance</span>
           <strong className={meter.balance < 0 ? "is-neg" : ""}>{fmtTaka(meter.balance)}</strong>
           <small>
-            <Status status={status} />
+            <Status status={meterStatus(meter)} />
             {shortfall > 0 ? ` · ask ${fmtTaka(shortfall)}` : ""}
           </small>
         </div>
         <div>
-          <span>Last reading</span>
-          <strong>{fmtUnits(meter.lastReading)}</strong>
-          <small>{fmtUnits(meter.lastReading - meter.openingReading)} since added</small>
+          <span>This month</span>
+          <strong>
+            {meter.currentReading !== undefined
+              ? fmtUnits(round2(meter.currentReading - meter.lastReading))
+              : "—"}
+          </strong>
+          <small>
+            {meter.currentReading !== undefined
+              ? `${meter.currentReading} − ${meter.lastReading} (previous)`
+              : `previous reading ${meter.lastReading}`}
+          </small>
+        </div>
+        <div>
+          <span>Last bill</span>
+          <strong>{meter.lastBillCharge !== undefined ? fmtTaka(meter.lastBillCharge) : "—"}</strong>
+          <small>&nbsp;</small>
         </div>
       </div>
 
       {meter.active ? (
-        <section className="elec-block">
-          <h2>Actions</h2>
-          <div className="elec-actions">
-            <Action title="Receive payment" open={shortfall > 0}>
-              <form action={recordPayment} className="elec-form">
-                {hidden}
-                <label>
-                  Amount ৳
-                  <input
-                    type="number"
-                    name="amount"
-                    min="0.01"
-                    step="0.01"
-                    defaultValue={shortfall > 0 ? Math.ceil(shortfall) : undefined}
-                    required
-                  />
-                </label>
-                <label>
-                  Date
-                  <input type="date" name="date" defaultValue={today()} />
-                </label>
-                <label className="is-full">
-                  Note
-                  <input name="note" placeholder="bKash, cash…" />
-                </label>
-                <button className="elec-btn" type="submit">
-                  Save payment
-                </button>
-              </form>
-            </Action>
+        <div className="elec-toolbar">
+          <Sheet label="+ Payment" title={`Payment from ${meter.customerName}`} primary>
+            <form action={recordPayment} className="elec-form">
+              {hidden}
+              <label>
+                Amount ৳
+                <input
+                  type="number"
+                  name="amount"
+                  min="0.01"
+                  step="0.01"
+                  defaultValue={shortfall > 0 ? Math.ceil(shortfall) : undefined}
+                  required
+                />
+              </label>
+              <label>
+                Date
+                <input type="date" name="date" defaultValue={today()} />
+              </label>
+              <label className="is-full">
+                Note
+                <input name="note" placeholder="bKash, cash…" />
+              </label>
+              <button className="elec-btn is-full" type="submit">
+                Save payment
+              </button>
+            </form>
+          </Sheet>
 
-            <Action title="Record reading">
-              <form action={recordReading} className="elec-form">
-                {hidden}
-                <label>
-                  Reading kWh
-                  <input
-                    type="number"
-                    name="reading"
-                    min={meter.lastReading}
-                    step="0.01"
-                    placeholder={`last ${meter.lastReading}`}
-                    required
-                  />
-                </label>
-                <label>
-                  Rate ৳/kWh
-                  <input type="number" name="rate" min="0" step="0.01" placeholder={String(settings.unitRate)} />
-                </label>
-                <label>
-                  Date
-                  <input type="date" name="date" defaultValue={today()} />
-                </label>
-                <button className="elec-btn" type="submit">
-                  Charge usage
-                </button>
-              </form>
-            </Action>
+          <Sheet label="+ Reading" title={`Reading for ${meter.name}`}>
+            <form action={noteReadings} className="elec-form">
+              <input type="hidden" name="returnTo" value={`/electricity/${id}`} />
+              <label>
+                Current reading (previous {meter.lastReading})
+                <input
+                  type="number"
+                  name={`reading_${id}`}
+                  min={meter.lastReading}
+                  step="0.01"
+                  inputMode="decimal"
+                  defaultValue={meter.currentReading}
+                  required
+                />
+              </label>
+              <label>
+                Date
+                <input type="date" name="date" defaultValue={today()} />
+              </label>
+              <p className="elec-muted elec-small is-full">
+                Only notes the reading. The charge is worked out in the monthly bill.
+              </p>
+              <button className="elec-btn is-full" type="submit">
+                Save reading
+              </button>
+            </form>
+          </Sheet>
 
-            <Action title="Correct balance">
-              <form action={recordAdjustment} className="elec-form">
-                {hidden}
-                <input type="hidden" name="date" value={today()} />
-                <label>
-                  Amount ৳ (+ credit, − charge)
-                  <input type="number" name="amount" step="0.01" required />
-                </label>
-                <label>
-                  Reason
-                  <input name="note" required />
-                </label>
-                <button className="elec-btn is-quiet" type="submit">
-                  Apply
-                </button>
-              </form>
-            </Action>
+          <Sheet label="Correct balance" title="Correct balance">
+            <form action={recordAdjustment} className="elec-form">
+              {hidden}
+              <input type="hidden" name="date" value={today()} />
+              <label>
+                Amount ৳ (+ credit, − charge)
+                <input type="number" name="amount" step="0.01" required />
+              </label>
+              <label>
+                Reason
+                <input name="note" required />
+              </label>
+              <button className="elec-btn is-full" type="submit">
+                Apply
+              </button>
+            </form>
+          </Sheet>
 
-            <Action title="Edit meter">
+          <span className="elec-toolbar-end">
+            <Sheet label="Edit" title="Edit meter">
               <form action={updateMeter} className="elec-form">
                 {hidden}
                 <label>
@@ -161,14 +166,15 @@ export default async function MeterPage({
                   Customer
                   <input name="customerName" defaultValue={meter.customerName} required />
                 </label>
-                <label>
+                <label className="is-full">
                   Phone
                   <input name="phone" type="tel" defaultValue={meter.phone ?? ""} />
                 </label>
-                <button className="elec-btn is-quiet" type="submit">
+                <button className="elec-btn is-full" type="submit">
                   Save
                 </button>
               </form>
+              <hr className="elec-rule" />
               <form action={setMeterActive} className="elec-archive">
                 {hidden}
                 <input type="hidden" name="active" value="false" />
@@ -177,11 +183,11 @@ export default async function MeterPage({
                   Archive meter
                 </button>
               </form>
-            </Action>
-          </div>
-        </section>
+            </Sheet>
+          </span>
+        </div>
       ) : (
-        <form action={setMeterActive} className="elec-block">
+        <form action={setMeterActive} className="elec-toolbar">
           {hidden}
           <input type="hidden" name="active" value="true" />
           <button className="elec-btn is-quiet" type="submit">
@@ -191,24 +197,32 @@ export default async function MeterPage({
       )}
 
       <section className="elec-block">
-        <h2>History</h2>
+        <h2>
+          History <span className="elec-muted">{ledger.length}</span>
+        </h2>
         {ledger.length === 0 ? (
-          <p className="elec-muted">Nothing yet.</p>
+          <p className="elec-empty">Nothing recorded yet.</p>
         ) : (
           <ul className="elec-rows is-compact">
             {ledger.map((t) => (
               <li key={t._id.toHexString()}>
-                <span>
-                  <span className="elec-muted elec-date">{fmtDate(t.date)}</span> {txLabel(t.type)}
-                  <span className="elec-muted">
-                    {t.type === "usage"
-                      ? ` ${t.fromReading} → ${t.toReading} · ${fmtUnits(t.units ?? 0)} × ৳${t.rate}`
-                      : ""}
-                    {t.note ? ` · ${t.note}` : ""}
+                <span className="elec-record">
+                  <span className="elec-muted elec-date">{fmtDate(t.date)}</span>
+                  <span>
+                    <span className={`elec-kind is-${t.type}`}>{txLabel(t.type)}</span>
+                    <span className="elec-muted elec-detail">
+                      {t.type === "usage"
+                        ? `${t.fromReading} → ${t.toReading} · ${fmtUnits(t.units ?? 0)} × ৳${round2(t.rate ?? 0)}/kWh`
+                        : t.type === "reading"
+                          ? `${t.fromReading} → ${t.toReading} · ${fmtUnits(t.units ?? 0)} so far`
+                          : t.note ?? ""}
+                    </span>
                   </span>
                 </span>
                 <span className="elec-row-end">
-                  <span className={t.amount < 0 ? "" : "is-pos"}>{fmtTaka(t.amount)}</span>
+                  <span className={t.amount < 0 ? "" : "is-pos"}>
+                    {t.type === "reading" ? "" : fmtTaka(t.amount)}
+                  </span>
                   <span className="elec-muted elec-bal">{fmtTaka(t.balanceAfter)}</span>
                 </span>
               </li>

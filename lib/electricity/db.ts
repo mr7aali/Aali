@@ -1,20 +1,15 @@
 import "server-only";
 import { MongoClient, type Db } from "mongodb";
-import type {
-  MainRecharge,
-  Settings,
-  SubMeter,
-  Transaction,
-} from "./types";
+import type { Bill, MainRecharge, SubMeter, Transaction } from "./types";
 
 const globalForMongo = globalThis as unknown as {
   _electricityMongo?: Promise<MongoClient>;
 };
 
-function getClient(): Promise<MongoClient> {
+export function getClient(): Promise<MongoClient> {
   const uri = process.env.MONGODB_URI;
   if (!uri) {
-    throw new Error("MONGODB_URI is not set. Add it to .env.local.");
+    throw new Error("MONGODB_URI is not set. Add it to .env.");
   }
   // Reuse one connection across hot reloads and requests.
   if (!globalForMongo._electricityMongo) {
@@ -32,6 +27,7 @@ export async function getDb(): Promise<Db> {
     indexesReady = Promise.all([
       db.collection("transactions").createIndex({ meterId: 1, date: -1 }),
       db.collection("main_recharges").createIndex({ date: -1 }),
+      db.collection("bills").createIndex({ createdAt: -1 }),
     ]).then(() => undefined);
   }
   await indexesReady;
@@ -44,6 +40,6 @@ export async function collections() {
     subMeters: db.collection<SubMeter>("sub_meters"),
     transactions: db.collection<Transaction>("transactions"),
     mainRecharges: db.collection<MainRecharge>("main_recharges"),
-    settings: db.collection<Settings>("settings"),
+    bills: db.collection<Bill>("bills"),
   };
 }

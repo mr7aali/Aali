@@ -1,7 +1,13 @@
 import Link from "next/link";
-import type { MeterStatus } from "@/lib/electricity/queries";
+import {
+  RECORD_TABS,
+  type MeterStatus,
+  type RecordRow,
+  type RecordTab,
+} from "@/lib/electricity/queries";
 import type { SubMeter, TransactionType } from "@/lib/electricity/types";
 import { login, logout } from "./actions";
+import ScrollIntoView from "./scroll-into-view";
 
 const taka = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
 const units = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
@@ -12,7 +18,7 @@ export const fmtUnits = (n: number) => `${units.format(n)} kWh`;
 export const fmtDate = (d?: Date) => (d ? dateFmt.format(new Date(d)) : "—");
 export const today = () => new Date().toISOString().slice(0, 10);
 
-export type SearchParams = Promise<{ msg?: string; err?: string }>;
+export type SearchParams = Promise<{ msg?: string; err?: string; tab?: string; limit?: string }>;
 
 export function Flash({ msg, err }: { msg?: string; err?: string }) {
   if (!msg && !err) return null;
@@ -31,8 +37,9 @@ export function Status({ status }: { status: MeterStatus }) {
 
 const TX_LABEL: Record<TransactionType, string> = {
   payment: "Payment",
-  usage: "Usage",
+  usage: "Bill",
   adjustment: "Adjustment",
+  reading: "Reading",
 };
 
 export const txLabel = (type: TransactionType) => TX_LABEL[type];
@@ -58,24 +65,85 @@ export function TopBar({ title, back }: { title: string; back?: boolean }) {
   );
 }
 
-/** A collapsible action row. Rows sharing `group` close each other (one open at a time). */
-export function Action({
-  title,
-  group = "elec-action",
-  open,
-  children,
+const KIND_LABEL: Record<RecordRow["kind"], string> = {
+  payment: "Payment",
+  usage: "Bill",
+  adjustment: "Adjustment",
+  reading: "Reading",
+  recharge: "Recharge",
+};
+
+const TAB_LABEL: Record<RecordTab, string> = {
+  all: "All",
+  payments: "Payments",
+  readings: "Readings",
+  bills: "Bills",
+  recharges: "Recharges",
+};
+
+/** Tabbed list of everything recorded. Tabs and "show more" are plain links (?tab=&limit=). */
+export function Records({
+  tab,
+  rows,
+  total,
+  limit,
+  justSaved,
 }: {
-  title: string;
-  group?: string;
-  open?: boolean;
-  children: React.ReactNode;
+  tab: RecordTab;
+  rows: RecordRow[];
+  total: number;
+  limit: number;
+  /** Success message for a record just added; shown here and scrolled to. */
+  justSaved?: string;
 }) {
+  const href = (t: RecordTab, l?: number) =>
+    `/electricity?tab=${t}${l ? `&limit=${l}` : ""}#records`;
+
   return (
-    // `name` (exclusive accordion) is valid HTML but missing from React 18's types.
-    <details className="elec-action" open={open} {...({ name: group } as object)}>
-      <summary>{title}</summary>
-      <div className="elec-action-body">{children}</div>
-    </details>
+    <section className="elec-block" id="records">
+      {justSaved ? (
+        <>
+          <ScrollIntoView trigger={justSaved} />
+          <Flash msg={justSaved} />
+        </>
+      ) : null}
+      <h2>
+        Records <span className="elec-muted">{total}</span>
+      </h2>
+      <nav className="elec-tabs" aria-label="Record type">
+        {RECORD_TABS.map((t) => (
+          <Link key={t} href={href(t)} scroll={false} className={t === tab ? "is-active" : ""}>
+            {TAB_LABEL[t]}
+          </Link>
+        ))}
+      </nav>
+      {rows.length === 0 ? (
+        <p className="elec-empty">No {tab === "all" ? "records" : TAB_LABEL[tab].toLowerCase()} yet.</p>
+      ) : (
+        <ul className="elec-rows is-compact">
+          {rows.map((r) => (
+            <li key={r.id}>
+              <span className="elec-record">
+                <span className="elec-muted elec-date">{fmtDate(r.date)}</span>
+                <span>
+                  {r.meterId ? <Link href={`/electricity/${r.meterId}`}>{r.title}</Link> : r.title}{" "}
+                  <span className={`elec-kind is-${r.kind}`}>{KIND_LABEL[r.kind]}</span>
+                  {r.detail ? <span className="elec-muted elec-detail">{r.detail}</span> : null}
+                </span>
+              </span>
+              <span className={r.kind === "payment" ? "is-pos" : r.kind === "adjustment" && r.amount < 0 ? "is-neg" : ""}>
+                {r.kind === "reading" ? "" : fmtTaka(r.amount)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {total > rows.length ? (
+        <Link href={href(tab, limit + 50)} scroll={false} className="elec-more">
+          Show more
+        </Link>
+      ) : null}
+    </section>
   );
 }
 
