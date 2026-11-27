@@ -3,6 +3,7 @@ import { DM_Mono, Fraunces, Syne } from "next/font/google";
 import BackgroundCanvas from "@/components/BackgroundCanvas";
 import CustomCursor from "@/components/CustomCursor";
 import PwaRegister from "@/components/PwaRegister";
+import ScrollReveal from "@/components/ScrollReveal";
 import ScrollTimeline from "@/components/ScrollTimeline";
 import "./globals.css";
 
@@ -85,6 +86,7 @@ export default function RootLayout({
         <PwaRegister />
         <BackgroundCanvas />
         <ScrollTimeline />
+        <ScrollReveal />
         <CustomCursor />
         <noscript>
           <style>{`

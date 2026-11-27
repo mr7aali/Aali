@@ -94,42 +94,6 @@ export default function Projects() {
   const railRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const cards = Array.from(
-      document.querySelectorAll<HTMLElement>(".showcase-item"),
-    );
-    const timeoutIds: number[] = [];
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (!entry.isIntersecting) {
-            return;
-          }
-
-          const element = entry.target as HTMLElement;
-          const index = Number(element.dataset.index ?? "0");
-          const timeoutId = window.setTimeout(() => {
-            element.classList.add("visible");
-          }, index * 120);
-
-          timeoutIds.push(timeoutId);
-          observer.unobserve(element);
-        });
-      },
-      { threshold: 0.1 },
-    );
-
-    cards.forEach((card) => {
-      observer.observe(card);
-    });
-
-    return () => {
-      observer.disconnect();
-      timeoutIds.forEach((id) => window.clearTimeout(id));
-    };
-  }, []);
-
-  useEffect(() => {
     const section = sectionRef.current;
     const viewport = viewportRef.current;
     const rail = railRef.current;
@@ -242,7 +206,6 @@ export default function Projects() {
               {projects.map((project, index) => (
                 <article
                   className="showcase-item"
-                  data-index={index}
                   key={project.title}
                   style={
                     { "--project-accent": project.accent } as CSSProperties

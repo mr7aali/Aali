@@ -1,7 +1,3 @@
-"use client";
-
-import { useEffect } from "react";
-
 const experiences = [
   {
     role: "Backend Developer",
@@ -54,38 +50,6 @@ const courses = [
 ];
 
 export default function Experience() {
-  useEffect(() => {
-    const timelineItems = Array.from(document.querySelectorAll<HTMLElement>(".timeline-item"));
-    const timeoutIds: number[] = [];
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (!entry.isIntersecting) {
-            return;
-          }
-
-          const element = entry.target as HTMLElement;
-          const index = Number(element.dataset.index ?? "0");
-          const timeoutId = window.setTimeout(() => {
-            element.classList.add("visible");
-          }, index * 120);
-
-          timeoutIds.push(timeoutId);
-          observer.unobserve(element);
-        });
-      },
-      { threshold: 0.1 }
-    );
-
-    timelineItems.forEach((item) => observer.observe(item));
-
-    return () => {
-      observer.disconnect();
-      timeoutIds.forEach((id) => window.clearTimeout(id));
-    };
-  }, []);
-
   return (
     <section id="experience">
       <div className="section-inner">
@@ -98,8 +62,8 @@ export default function Experience() {
 
         <div className="experience-layout">
           <div className="timeline">
-            {experiences.map((item, index) => (
-              <div className="timeline-item" data-index={index} key={`${item.company}-${item.period}`}>
+            {experiences.map((item) => (
+              <div className="timeline-item" key={`${item.company}-${item.period}`}>
                 <div className="timeline-header">
                   <div>
                     <div className="timeline-role">{item.role}</div>
